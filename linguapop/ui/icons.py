@@ -28,8 +28,8 @@ def create_app_icon(size: int = 64) -> QIcon:
     radius = size * 0.24
 
     grad = QLinearGradient(0, 0, size, size)
-    grad.addColorStop(0.0, QColor("#6366F1"))
-    grad.addColorStop(1.0, QColor("#0EA5E9"))
+    grad.setColorAt(0.0, QColor("#6366F1"))
+    grad.setColorAt(1.0, QColor("#0EA5E9"))
 
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)

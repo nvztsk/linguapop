@@ -30,5 +30,6 @@ if errorlevel 1 (
 echo.
 echo Basarili! Uygulamaniz hazir: dist\LinguaPop.exe
 echo Bu .exe dosyasini dilediginiz klasore tasiyip cift tiklayarak calistirabilirsiniz.
+explorer.exe "%~dp0dist"
 pause
 endlocal
