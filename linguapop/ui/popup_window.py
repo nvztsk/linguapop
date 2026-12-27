@@ -372,24 +372,58 @@ class PopupWindow(QWidget):
 
         self._present_window(anchor=anchor, compact_height=180)
 
-    def show_quick_search(self, clipboard_hint: str = "", anchor: Optional[QPoint] = None) -> None:
-        """Seçili metin yoksa hızlı arama kutusunu odaklı açar."""
+    def show_quick_search(
+        self,
+        clipboard_hint: str = "",
+        anchor: Optional[QPoint] = None,
+        hotkey_label: str = "",
+        is_startup: bool = False,
+    ) -> None:
+        """Seçili metin yoksa (veya ilk açılışta) hızlı arama ve test kartını açar."""
         self._nav_stack.clear()
         self._back_btn.setVisible(False)
         self._current_result = None
-        self._title_lbl.setText("LinguaPop — Hızlı Arama")
+        self._title_lbl.setText("LinguaPop Hazır! ✨" if is_startup else "LinguaPop — Hızlı Arama")
         self._meta_row_widget.setVisible(False)
         self._search_bar.setVisible(True)
         self._search_input.clear()
-        self._source_lbl.setText("Herhangi bir yerde metin seçip kısayola basabilirsiniz")
+
+        if is_startup and hotkey_label:
+            self._source_lbl.setText(f"Sistem tepsisinde çalışıyor · Kısayol: {hotkey_label}")
+        else:
+            self._source_lbl.setText("Herhangi bir yerde metin seçip kısayola basabilirsiniz")
 
         self._clear_body()
-        tip = QLabel(
-            "Aramak istediğiniz İngilizce kelime, deyim veya cümleyi yukarıya yazıp Enter'a basın."
-        )
-        tip.setObjectName("SubtleText")
-        tip.setWordWrap(True)
-        self._body_layout.addWidget(tip)
+        if is_startup:
+            hk_text = hotkey_label or "Ctrl+Shift+D"
+            tip = QLabel(
+                f"Tarayıcı, PDF veya herhangi bir uygulamada İngilizce metin seçip "
+                f"<b>{html.escape(hk_text)}</b> tuşlarına basmanız yeterli.\n"
+                "Bu pencereyi kapatsanız bile uygulama sağ alttaki sistem tepsisinde (L) çalışmaya devam eder."
+            )
+            tip.setTextFormat(Qt.TextFormat.RichText)
+            tip.setObjectName("BodyText")
+            tip.setWordWrap(True)
+            self._body_layout.addWidget(tip)
+
+            self._add_section_title("HEMEN DENE")
+            demo_row = QWidget()
+            flow = FlowLayout(demo_row, h_spacing=6, v_spacing=6)
+            flow.setContentsMargins(0, 0, 0, 0)
+            for sample in ("ephemeral", "break the ice", "ubiquitous"):
+                btn = QPushButton(f"🔎 {sample}")
+                btn.setObjectName("ChipBtn")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.clicked.connect(lambda _c=False, w=sample: self.lookup_requested.emit(w))
+                flow.addWidget(btn)
+            self._body_layout.addWidget(demo_row)
+        else:
+            tip = QLabel(
+                "Aramak istediğiniz İngilizce kelime, deyim veya cümleyi yukarıya yazıp Enter'a basın."
+            )
+            tip.setObjectName("SubtleText")
+            tip.setWordWrap(True)
+            self._body_layout.addWidget(tip)
 
         hint = (clipboard_hint or "").strip()
         if hint and len(hint) <= 120:
@@ -400,7 +434,7 @@ class PopupWindow(QWidget):
             self._body_layout.addWidget(btn)
 
         self._body_layout.addStretch(1)
-        self._present_window(anchor=anchor, compact_height=220)
+        self._present_window(anchor=anchor, compact_height=295 if is_startup else 225)
         self._search_input.setFocus()
 
     def show_result(
@@ -666,20 +700,9 @@ class PopupWindow(QWidget):
             pos = anchor if anchor is not None else QCursor.pos()
             self._position_near(pos)
 
-        was_visible = self.isVisible()
         self._last_shown_at = time.monotonic()
-
-        if not was_visible:
-            self.setWindowOpacity(0.0)
-            self.show()
-            self._fade_anim.stop()
-            self._fade_anim.setStartValue(0.0)
-            self._fade_anim.setEndValue(1.0)
-            self._fade_anim.start()
-        else:
-            self.setWindowOpacity(1.0)
-            self.show()
-
+        self.setWindowOpacity(1.0)
+        self.show()
         self.raise_()
         self.activateWindow()
 

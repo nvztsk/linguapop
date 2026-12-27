@@ -3,9 +3,33 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
+set "PY_CMD="
+where py >nul 2>nul && set "PY_CMD=py -3"
+if not defined PY_CMD (
+    where python >nul 2>nul && set "PY_CMD=python"
+)
+
+if not defined PY_CMD (
+    echo [HATA] Python 3 bulunamadi. https://www.python.org/downloads/ adresinden kurun.
+    pause
+    exit /b 1
+)
+
 if not exist ".venv\Scripts\python.exe" (
-    echo Once baslat.bat ile kurulumu yapin veya Python ortamini olusturun...
-    call "%~dp0baslat.bat"
+    echo Sanal ortam olusturuluyor ve PySide6 kuruluyor...
+    %PY_CMD% -m venv .venv
+    if errorlevel 1 (
+        echo [HATA] Sanal ortam olusturulamadi.
+        pause
+        exit /b 1
+    )
+    ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
+    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+    if errorlevel 1 (
+        echo [HATA] Bagimliliklar yuklenemedi.
+        pause
+        exit /b 1
+    )
 )
 
 echo PyInstaller kuruluyor...

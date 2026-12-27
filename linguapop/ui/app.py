@@ -18,9 +18,9 @@ from PySide6.QtCore import (
     QUrl,
     Signal,
 )
-from PySide6.QtGui import QAction, QCursor
+from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -248,7 +248,9 @@ class LinguaPopController(QObject):
         # Sistem tepsisi ikonu ve menüsü
         self._setup_tray()
 
-        # Windows Global Hotkey kaydı
+        # Windows Global Hotkey kaydı (gizli yerel HWND ile daha kararlı çalışır)
+        self._hotkey_host = QWidget()
+        self._hotkey_hwnd = int(self._hotkey_host.winId()) if IS_WINDOWS else 0
         self._hotkey_filter = _WinHotkeyEventFilter(self._on_hotkey_pressed)
         self._app.installNativeEventFilter(self._hotkey_filter)
         self._apply_hotkey(self._config.hotkey, notify_on_error=True)
@@ -256,32 +258,33 @@ class LinguaPopController(QObject):
         # Tek örnek (Single-Instance) sunucusu
         self._setup_single_instance_server()
 
-        # İlk açılışta kısa bilgilendirme balonu
-        QTimer.singleShot(600, self._show_welcome_notification)
+        # Uygulama açılır açılmaz görünür hoş geldiniz / hızlı arama kartını göster
+        QTimer.singleShot(180, self._show_startup_welcome)
 
     def _setup_tray(self) -> None:
         self._tray = QSystemTrayIcon(create_app_icon(), self._app)
         self._tray.setToolTip(f"{__app_name__} — Kısayol: {self._config.hotkey}")
 
-        menu = QMenu()
-        act_search = QAction("🔍 Hızlı Sözlük Ara", menu)
+        # Referansı self üzerinde sakla (PySide6'da GC'nin menüyü silmesini önler)
+        self._tray_menu = QMenu()
+        act_search = QAction("🔍 Hızlı Sözlük Ara", self._tray_menu)
         act_search.triggered.connect(self.open_quick_search)
-        menu.addAction(act_search)
+        self._tray_menu.addAction(act_search)
 
-        act_vocab = QAction("📚 Kelime Defteri & Geçmiş", menu)
+        act_vocab = QAction("📚 Kelime Defteri & Geçmiş", self._tray_menu)
         act_vocab.triggered.connect(self.open_vocabulary)
-        menu.addAction(act_vocab)
+        self._tray_menu.addAction(act_vocab)
 
-        act_settings = QAction("⚙️ Ayarlar", menu)
+        act_settings = QAction("⚙️ Ayarlar", self._tray_menu)
         act_settings.triggered.connect(self.open_settings)
-        menu.addAction(act_settings)
+        self._tray_menu.addAction(act_settings)
 
-        menu.addSeparator()
-        act_quit = QAction("❌ Çıkış", menu)
+        self._tray_menu.addSeparator()
+        act_quit = QAction("❌ Çıkış", self._tray_menu)
         act_quit.triggered.connect(self.shutdown)
-        menu.addAction(act_quit)
+        self._tray_menu.addAction(act_quit)
 
-        self._tray.setContextMenu(menu)
+        self._tray.setContextMenu(self._tray_menu)
         self._tray.activated.connect(self._on_tray_activated)
         self._tray.show()
 
@@ -298,14 +301,29 @@ class LinguaPopController(QObject):
             socket.deleteLater()
         self.open_quick_search()
 
-    def _show_welcome_notification(self) -> None:
+    def _show_startup_welcome(self) -> None:
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            geo = screen.availableGeometry()
+            anchor = QPoint(
+                geo.center().x() - (self._config.popup_width // 2) - 14,
+                geo.center().y() - 160,
+            )
+        else:
+            anchor = QCursor.pos()
+
+        self._popup.show_quick_search(
+            anchor=anchor,
+            hotkey_label=self._config.hotkey,
+            is_startup=True,
+        )
         if self._tray.isVisible():
             self._tray.showMessage(
                 f"{__app_name__} hazır!",
                 f"Tarayıcı, PDF veya herhangi bir yerde İngilizce metin seçip "
                 f"{self._config.hotkey} tuşlarına basın.",
                 QSystemTrayIcon.MessageIcon.Information,
-                4000,
+                3500,
             )
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
@@ -316,7 +334,7 @@ class LinguaPopController(QObject):
             self.open_quick_search()
 
     def _apply_hotkey(self, hotkey_str: str, notify_on_error: bool = False) -> bool:
-        ok, vk, err = register_global_hotkey(hotkey_str)
+        ok, vk, err = register_global_hotkey(hotkey_str, hwnd=self._hotkey_hwnd)
         if ok:
             self._trigger_vk = vk
             self._tray.setToolTip(f"{__app_name__} — Kısayol: {hotkey_str}")
@@ -562,7 +580,7 @@ class LinguaPopController(QObject):
             set_windows_startup(new_cfg.start_with_windows)
 
     def shutdown(self) -> None:
-        unregister_global_hotkey()
+        unregister_global_hotkey(hwnd=self._hotkey_hwnd)
         if self._ipc_server:
             self._ipc_server.close()
         self._tray.hide()
@@ -591,6 +609,21 @@ def main() -> int:
     if _notify_existing_instance():
         return 0
 
-    controller = LinguaPopController(app)
-    app._linguapop_controller = controller  # GC koruması
-    return app.exec()
+    try:
+        controller = LinguaPopController(app)
+        app._linguapop_controller = controller  # GC koruması
+        return app.exec()
+    except Exception as exc:
+        import traceback
+
+        from ..config import APP_DIR
+
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        log_path = APP_DIR / "error.log"
+        log_path.write_text(traceback.format_exc(), encoding="utf-8")
+        QMessageBox.critical(
+            None,
+            f"{__app_name__} — Başlatma Hatası",
+            f"Uygulama başlatılırken bir hata oluştu:\n{exc}\n\nAyrıntı: {log_path}",
+        )
+        return 1
