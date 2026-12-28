@@ -190,9 +190,10 @@ class _WinHotkeyEventFilter(QAbstractNativeEventFilter):
 class LinguaPopController(QObject):
     """Tüm uygulama bileşenlerini birbirine bağlayan ana denetleyici."""
 
-    def __init__(self, app: QApplication) -> None:
+    def __init__(self, app: QApplication, silent_startup: bool = False) -> None:
         super().__init__()
         self._app = app
+        self._silent_startup = silent_startup
         self._config = load_config()
         self._config.ensure_dirs()
 
@@ -258,8 +259,9 @@ class LinguaPopController(QObject):
         # Tek örnek (Single-Instance) sunucusu
         self._setup_single_instance_server()
 
-        # Uygulama açılır açılmaz görünür hoş geldiniz / hızlı arama kartını göster
-        QTimer.singleShot(180, self._show_startup_welcome)
+        # Manuel açılışta hoş geldiniz kartını göster; Windows başlangıcında (--background) sessizce tepside başla
+        if not self._silent_startup:
+            QTimer.singleShot(180, self._show_startup_welcome)
 
     def _setup_tray(self) -> None:
         self._tray = QSystemTrayIcon(create_app_icon(), self._app)
@@ -609,8 +611,9 @@ def main() -> int:
     if _notify_existing_instance():
         return 0
 
+    silent_startup = "--background" in sys.argv[1:]
     try:
-        controller = LinguaPopController(app)
+        controller = LinguaPopController(app, silent_startup=silent_startup)
         app._linguapop_controller = controller  # GC koruması
         return app.exec()
     except Exception as exc:

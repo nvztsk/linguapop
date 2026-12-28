@@ -214,13 +214,13 @@ def set_windows_startup(enabled: bool, command: Optional[str] = None) -> tuple[b
             if enabled:
                 if not command:
                     if getattr(sys, "frozen", False):
-                        command = f'"{sys.executable}"'
+                        command = f'"{sys.executable}" --background'
                     else:
                         pythonw = sys.executable.replace("python.exe", "pythonw.exe")
                         entry_script = str(
                             __import__("pathlib").Path(__file__).resolve().parent.parent / "run.py"
                         )
-                        command = f'"{pythonw}" "{entry_script}"'
+                        command = f'"{pythonw}" "{entry_script}" --background'
                 winreg.SetValueEx(reg_key, "LinguaPop", 0, winreg.REG_SZ, command)
             else:
                 try:
