@@ -3,6 +3,8 @@ chcp 65001 >nul
 setlocal EnableExtensions
 cd /d "%~dp0"
 
+set "PIP_OPTS=--default-timeout=120 --retries 10 --prefer-binary"
+
 if exist ".venv\Scripts\python.exe" goto :check_deps
 
 set "PY_EXE="
@@ -21,10 +23,19 @@ if errorlevel 1 (
 ".venv\Scripts\python.exe" -c "import PySide6" >nul 2>nul
 if not errorlevel 1 goto :check_pyinstaller
 
-echo Gerekli kutuphane ^(PySide6^) indiriliyor ve kuruluyor...
-".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
+echo Gerekli kutuphane ^(PySide6^) indiriliyor ve kuruluyor ^(yaklasik 1-2 dakika^)...
+".venv\Scripts\python.exe" -m pip install %PIP_OPTS% -r requirements.txt
 if not errorlevel 1 goto :check_pyinstaller
+
+".venv\Scripts\python.exe" -c "import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)" >nul 2>nul
+if not errorlevel 1 (
+    echo.
+    echo [UYARI] Indirme zaman asimina ugradi veya baglanti koptu. Tekrar deneniyor...
+    ".venv\Scripts\python.exe" -m pip install %PIP_OPTS% -r requirements.txt
+    if not errorlevel 1 goto :check_pyinstaller
+    echo [HATA] PySide6 indirilemedi. Internet baglantinizi kontrol edip exe_olustur.bat dosyasini tekrar calistirin.
+    goto :fail_pause
+)
 
 echo.
 echo [UYARI] Mevcut Python surumu ile PySide6 kurulamadi. Uyumlu Python 3.12 ile tekrar deneniyor...
@@ -39,10 +50,9 @@ if errorlevel 1 (
     echo [HATA] Python 3.12 ile sanal ortam olusturulamadi.
     goto :fail_pause
 )
-".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
-".venv\Scripts\python.exe" -m pip install -r requirements.txt
+".venv\Scripts\python.exe" -m pip install %PIP_OPTS% -r requirements.txt
 if errorlevel 1 (
-    echo [HATA] Bagimliliklar yuklenemedi. Internet baglantinizi kontrol edin.
+    echo [HATA] Bagimliliklar yuklenemedi. Internet baglantinizi kontrol edip tekrar deneyin.
     goto :fail_pause
 )
 
@@ -51,9 +61,9 @@ if errorlevel 1 (
 if not errorlevel 1 goto :build_exe
 
 echo PyInstaller indiriliyor ve kuruluyor...
-".venv\Scripts\python.exe" -m pip install --upgrade pyinstaller
+".venv\Scripts\python.exe" -m pip install %PIP_OPTS% --upgrade pyinstaller
 if errorlevel 1 (
-    echo [HATA] PyInstaller yuklenemedi.
+    echo [HATA] PyInstaller yuklenemedi. Internet baglantinizi kontrol edip tekrar deneyin.
     goto :fail_pause
 )
 
