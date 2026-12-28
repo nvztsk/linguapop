@@ -18,23 +18,26 @@ Tarayıcıda (Chrome, Edge, Firefox), PDF okuyucularda (Adobe Acrobat, Foxit, Su
 - **Kelime Defteri & Anki / Excel Dışa Aktarma:** Bilmediğiniz kelimeleri `☆` ile kaydedin, geçmişte arayın, tek tıkla **CSV (Excel)** veya **Anki (.tsv)** kartı olarak dışa aktarın.
 - **Pano Koruması:** Seçili metni yakaladıktan sonra panonuzdaki eski kopyalanmış metni otomatik geri yükler.
 
-## Windows'ta Kurulum ve Çalıştırma (Tam Otomatik)
+## Windows'ta Kurulum ve Çalıştırma (Tam Otomatik — Tek Tık)
 
-Hiçbir ön kurulum yapmanıza gerek yoktur — bilgisayarınızda Python yüklü olmasa bile kurulum kendiliğinden yapılır:
+Bilgisayarınızda **Python veya herhangi bir program kurulu olması gerekmez**, her şey otomatik kurulur:
 
-1. `linguapop` klasöründeki **`baslat.bat`** dosyasına çift tıklayın.
-   - Bilgisayarda **Python 3.10+** yoksa otomatik olarak resmi **Python 3.12** indirilir ve yönetici izni gerekmeden sessizce kurulur (`winget` veya doğrudan `python.org` üzerinden).
-   - Ardından sanal ortam (`.venv`) oluşturulur, `PySide6` otomatik indirilir ve uygulama başlatılır.
-   - Bir sonraki açılışlarda doğrudan anında başlar.
+1. Bu sayfanın üstünden yeşil **`<> Code`** → **`Download ZIP`** ile indirin ve klasörü çıkarın.
+2. Klasördeki **`baslat.bat`** dosyasına çift tıklayın:
+   - Python 3.10+ yüklü değilse resmi **Python 3.12** yönetici izni gerekmeden otomatik indirilir ve kurulur (`winget` veya doğrudan `python.org`).
+   - Gerekli kütüphane (`PySide6`) otomatik indirilir (yavaş internet için 120 sn zaman aşımı + 10 otomatik yeniden deneme destekli).
+   - Kurulum bitince **LinguaPop** ekranda **"Hazır! ✨"** penceresiyle açılır; sonraki açılışlarda doğrudan anında başlar.
 
 ### Tek Dosya `.exe` Oluşturma (İsteğe Bağlı)
 
-Klasördeki **`exe_olustur.bat`** dosyasına çift tıklayın — Python, PySide6 ve PyInstaller eksikse otomatik kurup `dist\LinguaPop.exe` dosyasını üretir. Üretilen `LinguaPop.exe` tamamen bağımsızdır; Python yüklü olmayan başka Windows bilgisayarlarda da direkt çift tıklanarak çalışır.
+Klasördeki **`exe_olustur.bat`** dosyasına çift tıklayın:
+- Python, `PySide6` ve `PyInstaller` eksikse hepsini otomatik indirip kurar ve **`dist\LinguaPop.exe`** dosyasını oluşturup klasörü otomatik açar.
+- Üretilen `LinguaPop.exe` tamamen tek dosyadır; Python olmayan başka Windows bilgisayarlarda hiçbir kurulum gerekmeden çift tıklanarak çalışır.
 
 ## Kullanım İpuçları
 
-- **Anlık Arama:** Chrome, PDF veya herhangi bir belgede İngilizce kelime/ifade seçin → **`Ctrl+Shift+D`** basın.
+- **Anlık Arama:** Chrome, Edge, PDF okuyucu veya herhangi bir belgede İngilizce kelime/ifade seçin → **`Ctrl+Shift+D`** basın.
 - **Pencereyi Sabitleme:** Pop-up'ın dışarı tıklayınca kapanmasını istemiyorsanız üstteki **`📌`** simgesine tıklayın.
-- **Manuel Arama:** Sistem tepsisindeki **L** ikonuna sol tıklayın veya pop-up içindeki **`🔍`** simgesini kullanın.
-- **Kapatma:** **`Esc`** tuşuna basın veya pop-up dışına tıklayın.
-- **Windows Başlangıcında Çalıştırma:** Sistem tepsisinden **Ayarlar → Windows açıldığında otomatik başlat** seçeneğini açın.
+- **Manuel Arama:** Sağ alttaki sistem tepsisindeki **L** ikonuna *(gizliyse saat yanındaki `^` okunun içinde)* sol tıklayın veya pop-up içindeki **`🔍`** simgesini kullanın.
+- **Kapatma:** **`Esc`** tuşuna basın veya pop-up dışına tıklayın (uygulama arka planda çalışmaya devam eder).
+- **Windows Açılışında Arka Planda Otomatik Başlatma:** Sistem tepsisindeki **L** ikonuna sağ tıklayın → **Ayarlar → Windows açıldığında otomatik başlat** kutusunu işaretleyip kaydedin. Bilgisayar her açıldığında pencere çıkarmadan tamamen sessizce arka planda başlar.
