@@ -18,16 +18,18 @@ Tarayıcıda (Chrome, Edge, Firefox), PDF okuyucularda (Adobe Acrobat, Foxit, Su
 - **Kelime Defteri & Anki / Excel Dışa Aktarma:** Bilmediğiniz kelimeleri `☆` ile kaydedin, geçmişte arayın, tek tıkla **CSV (Excel)** veya **Anki (.tsv)** kartı olarak dışa aktarın.
 - **Pano Koruması:** Seçili metni yakaladıktan sonra panonuzdaki eski kopyalanmış metni otomatik geri yükler.
 
-## Windows'ta Kurulum ve Çalıştırma (1 Dakika)
+## Windows'ta Kurulum ve Çalıştırma (Tam Otomatik)
 
-1. Bilgisayarınızda **Python 3.10+** yüklü değilse [python.org/downloads](https://www.python.org/downloads/) adresinden indirin (kurulumda **"Add Python to PATH"** kutucuğunu işaretleyin).
-2. `linguapop` klasöründeki **`baslat.bat`** dosyasına çift tıklayın.
-   - İlk çalıştırmada sanal ortamı (`.venv`) oluşturur ve yalnızca tek bağımlılık olan `PySide6` paketini kurar.
-   - Ardından konsol penceresi açmadan arka planda çalışır ve sağ alttaki **Windows sistem tepsisinde (L ikonu)** görünür.
+Hiçbir ön kurulum yapmanıza gerek yoktur — bilgisayarınızda Python yüklü olmasa bile kurulum kendiliğinden yapılır:
+
+1. `linguapop` klasöründeki **`baslat.bat`** dosyasına çift tıklayın.
+   - Bilgisayarda **Python 3.10+** yoksa otomatik olarak resmi **Python 3.12** indirilir ve yönetici izni gerekmeden sessizce kurulur (`winget` veya doğrudan `python.org` üzerinden).
+   - Ardından sanal ortam (`.venv`) oluşturulur, `PySide6` otomatik indirilir ve uygulama başlatılır.
+   - Bir sonraki açılışlarda doğrudan anında başlar.
 
 ### Tek Dosya `.exe` Oluşturma (İsteğe Bağlı)
 
-Klasördeki **`exe_olustur.bat`** dosyasına çift tıklarsanız `dist\LinguaPop.exe` üretilir. Bu dosyayı istediğiniz yere taşıyıp Python gerekmeden çalıştırabilirsiniz.
+Klasördeki **`exe_olustur.bat`** dosyasına çift tıklayın — Python, PySide6 ve PyInstaller eksikse otomatik kurup `dist\LinguaPop.exe` dosyasını üretir. Üretilen `LinguaPop.exe` tamamen bağımsızdır; Python yüklü olmayan başka Windows bilgisayarlarda da direkt çift tıklanarak çalışır.
 
 ## Kullanım İpuçları
 
