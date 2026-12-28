@@ -1,47 +1,63 @@
 @echo off
 chcp 65001 >nul
-setlocal
+setlocal EnableExtensions
 cd /d "%~dp0"
 
-if not exist ".venv\Scripts\python.exe" (
-    call "%~dp0scripts\ensure_python.bat"
-    if errorlevel 1 (
-        pause
-        exit /b 1
-    )
+if exist ".venv\Scripts\python.exe" goto :check_deps
 
-    echo Sanal ortam olusturuluyor...
-    "%PY_EXE%" -m venv .venv
-    if errorlevel 1 (
-        echo [HATA] Sanal ortam olusturulamadi.
-        pause
-        exit /b 1
-    )
+set "PY_EXE="
+call "%~dp0scripts\ensure_python.bat"
+if errorlevel 1 goto :fail_pause
+if not defined PY_EXE goto :fail_pause
+
+echo Sanal ortam olusturuluyor...
+"%PY_EXE%" -m venv .venv
+if errorlevel 1 (
+    echo [HATA] Sanal ortam olusturulamadi.
+    goto :fail_pause
 )
 
+:check_deps
 ".venv\Scripts\python.exe" -c "import PySide6" >nul 2>nul
+if not errorlevel 1 goto :check_pyinstaller
+
+echo Gerekli kutuphane ^(PySide6^) indiriliyor ve kuruluyor...
+".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
+if not errorlevel 1 goto :check_pyinstaller
+
+echo.
+echo [UYARI] Mevcut Python surumu ile PySide6 kurulamadi. Uyumlu Python 3.12 ile tekrar deneniyor...
+rmdir /s /q .venv >nul 2>nul
+set "PY_EXE="
+call "%~dp0scripts\ensure_python.bat" --force-312
+if errorlevel 1 goto :fail_pause
+if not defined PY_EXE goto :fail_pause
+
+"%PY_EXE%" -m venv .venv
 if errorlevel 1 (
-    echo Gerekli kutuphane ^(PySide6^) indiriliyor ve kuruluyor...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
-    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-    if errorlevel 1 (
-        echo [HATA] Bagimliliklar yuklenemedi. Internet baglantinizi kontrol edin.
-        pause
-        exit /b 1
-    )
+    echo [HATA] Python 3.12 ile sanal ortam olusturulamadi.
+    goto :fail_pause
+)
+".venv\Scripts\python.exe" -m pip install --upgrade pip >nul 2>nul
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
+if errorlevel 1 (
+    echo [HATA] Bagimliliklar yuklenemedi. Internet baglantinizi kontrol edin.
+    goto :fail_pause
 )
 
+:check_pyinstaller
 ".venv\Scripts\python.exe" -c "import PyInstaller" >nul 2>nul
+if not errorlevel 1 goto :build_exe
+
+echo PyInstaller indiriliyor ve kuruluyor...
+".venv\Scripts\python.exe" -m pip install --upgrade pyinstaller
 if errorlevel 1 (
-    echo PyInstaller indiriliyor ve kuruluyor...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pyinstaller
-    if errorlevel 1 (
-        echo [HATA] PyInstaller yuklenemedi.
-        pause
-        exit /b 1
-    )
+    echo [HATA] PyInstaller yuklenemedi.
+    goto :fail_pause
 )
 
+:build_exe
 echo Tek dosya LinguaPop.exe olusturuluyor ^(1-2 dakika surebilir^)...
 ".venv\Scripts\pyinstaller.exe" ^
     --noconfirm ^
@@ -54,8 +70,7 @@ echo Tek dosya LinguaPop.exe olusturuluyor ^(1-2 dakika surebilir^)...
 
 if errorlevel 1 (
     echo [HATA] EXE olusturulamadi.
-    pause
-    exit /b 1
+    goto :fail_pause
 )
 
 echo.
@@ -64,3 +79,9 @@ echo Bu .exe dosyasini Python olmayan baska Windows bilgisayarlarda da direkt ca
 explorer.exe "%~dp0dist"
 pause
 endlocal
+exit /b 0
+
+:fail_pause
+pause
+endlocal
+exit /b 1
