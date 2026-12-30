@@ -61,8 +61,8 @@ class AppConfig:
     preferred_accent: str = "us"  # "us" veya "uk"
     restore_clipboard: bool = True
     start_with_windows: bool = False
-    popup_width: int = 410
-    popup_max_height: int = 540
+    popup_width: int = 445
+    popup_max_height: int = 530
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     auto_ai_for_phrases: bool = False

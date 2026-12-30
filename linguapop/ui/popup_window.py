@@ -1,4 +1,4 @@
-"""Fare imleci yanında açılan modern, çerçevesiz anlık sözlük ve bağlam pop-up penceresi."""
+"""Sol omurgalı (Marginalia) çerçevesiz anlık sözlük, bağlam ve telaffuz pop-up penceresi."""
 
 from __future__ import annotations
 
@@ -7,16 +7,7 @@ import re
 import time
 from typing import List, Optional
 
-from PySide6.QtCore import (
-    QEvent,
-    QPoint,
-    QPropertyAnimation,
-    QRect,
-    QSize,
-    Qt,
-    QTimer,
-    Signal,
-)
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -34,7 +25,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..lookup_service import LookupResult
-from .theme import build_popup_stylesheet, get_palette
+from .icons import AudioWaveButton, create_glyph_icon
+from .theme import build_popup_stylesheet, get_palette, get_pos_colors
 
 KIND_LABELS = {
     "word": "Kelime",
@@ -44,7 +36,7 @@ KIND_LABELS = {
 
 
 class FlowLayout(QLayout):
-    """Eş anlamlı etiketleri (chip) satırlara otomatik saran esnek Qt düzeni."""
+    """Eş anlamlı etiketleri satırlara otomatik saran esnek Qt düzeni."""
 
     def __init__(self, parent: Optional[QWidget] = None, h_spacing: int = 6, v_spacing: int = 6) -> None:
         super().__init__(parent)
@@ -130,8 +122,15 @@ def _highlight_query_html(sentence: str, query: str, accent_hex: str) -> str:
     )
 
 
+def _make_divider() -> QFrame:
+    line = QFrame()
+    line.setObjectName("Divider")
+    line.setFrameShape(QFrame.Shape.HLine)
+    return line
+
+
 class PopupWindow(QWidget):
-    """Herhangi bir pencere üzerinde anlık açılan sürüklenebilir sözlük kartı."""
+    """Sol dikey omurgalı, canlı ses dalgalı ve eğlenceli tipografili anlık sözlük penceresi."""
 
     lookup_requested = Signal(str)
     audio_requested = Signal(object, str)  # (LookupResult, accent)
@@ -140,7 +139,7 @@ class PopupWindow(QWidget):
     open_vocab_requested = Signal()
     open_settings_requested = Signal()
 
-    def __init__(self, theme: str = "dark", width: int = 415, max_height: int = 540) -> None:
+    def __init__(self, theme: str = "dark", width: int = 445, max_height: int = 530) -> None:
         super().__init__(
             None,
             Qt.WindowType.Tool
@@ -151,9 +150,11 @@ class PopupWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
 
         self._theme = theme
-        self._card_width = max(340, min(560, width))
-        self._max_height = max(360, min(720, max_height))
+        self._card_width = max(390, min(560, width))
+        self._max_height = max(360, min(700, max_height))
         self._pinned = False
+        self._saved = False
+        self._accent = "us"
         self._last_shown_at = 0.0
         self._drag_offset: Optional[QPoint] = None
         self._current_result: Optional[LookupResult] = None
@@ -165,192 +166,218 @@ class PopupWindow(QWidget):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setContentsMargins(14, 14, 14, 14)
 
         self._card = QWidget(self)
         self._card.setObjectName("PopupCard")
         self._card.setFixedWidth(self._card_width)
 
         shadow = QGraphicsDropShadowEffect(self._card)
-        shadow.setBlurRadius(24)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(0, 0, 0, 125))
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 130))
         self._card.setGraphicsEffect(shadow)
 
-        card_layout = QVBoxLayout(self._card)
-        card_layout.setContentsMargins(0, 0, 0, 0)
-        card_layout.setSpacing(0)
+        split = QHBoxLayout(self._card)
+        split.setContentsMargins(0, 0, 0, 0)
+        split.setSpacing(0)
 
-        # --- ÜST BAŞLIK ÇUBUĞU (Sürüklenebilir) ---
-        self._header = QWidget(self._card)
-        self._header.setObjectName("HeaderBar")
-        header_v = QVBoxLayout(self._header)
-        header_v.setContentsMargins(14, 11, 10, 10)
-        header_v.setSpacing(6)
+        # --- SOL DİKEY OMURGA ŞERİDİ (Ses Dalgası + Tüm Aksiyonlar) ---
+        self._spine = QWidget(self._card)
+        self._spine.setObjectName("SpineRail")
+        self._spine.setFixedWidth(54)
 
-        top_row = QHBoxLayout()
-        top_row.setSpacing(6)
+        spine_v = QVBoxLayout(self._spine)
+        spine_v.setContentsMargins(9, 13, 9, 10)
+        spine_v.setSpacing(6)
+        spine_v.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self._back_btn = QPushButton("←")
-        self._back_btn.setObjectName("IconBtn")
+        self._wave_btn = AudioWaveButton(self._spine)
+        self._wave_btn.clicked.connect(lambda: self._emit_audio(self._accent))
+        spine_v.addWidget(self._wave_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self._accent_btn = QPushButton("US")
+        self._accent_btn.setObjectName("AccentPill")
+        self._accent_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._accent_btn.setToolTip("Aksanı değiştir (US / UK) ve dinle")
+        self._accent_btn.clicked.connect(self._toggle_accent_and_play)
+        spine_v.addWidget(self._accent_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        spine_v.addStretch(1)
+
+        self._bookmark_btn = self._make_spine_btn("Kelime Defterine Kaydet", self._on_bookmark_clicked)
+        self._pin_btn = self._make_spine_btn("Sabitle (dışarı tıklanınca kapanmasın)", self._toggle_pin)
+        self._copy_btn = self._make_spine_btn("Türkçe anlamı kopyala", self._on_copy_clicked)
+        self._search_btn = self._make_spine_btn("Manuel kelime ara", self._toggle_search_bar)
+        self._vocab_btn = self._make_spine_btn("Kelime Defteri ve Geçmiş", self.open_vocab_requested.emit)
+        self._settings_btn = self._make_spine_btn("Ayarlar", self.open_settings_requested.emit)
+        self._close_btn = self._make_spine_btn("Kapat (Esc)", self.hide)
+
+        for btn in (
+            self._bookmark_btn,
+            self._pin_btn,
+            self._copy_btn,
+            self._search_btn,
+            self._vocab_btn,
+            self._settings_btn,
+            self._close_btn,
+        ):
+            spine_v.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        split.addWidget(self._spine)
+
+        # --- SAĞ ASİMETRİK OKUMA ALANI ---
+        self._reading = QWidget(self._card)
+        self._reading.setObjectName("ReadingPane")
+        right_v = QVBoxLayout(self._reading)
+        right_v.setContentsMargins(16, 14, 14, 10)
+        right_v.setSpacing(8)
+
+        # Üst Kelime + Fonetik Satırı (Sürüklenebilir)
+        self._top_header = QWidget(self._reading)
+        top_v = QVBoxLayout(self._top_header)
+        top_v.setContentsMargins(0, 0, 0, 0)
+        top_v.setSpacing(4)
+
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+
+        self._back_btn = QPushButton()
+        self._back_btn.setObjectName("SpineBtn")
+        self._back_btn.setFixedSize(26, 26)
+        self._back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._back_btn.setToolTip("Önceki kelimeye dön")
         self._back_btn.setVisible(False)
         self._back_btn.clicked.connect(self._go_back)
-        top_row.addWidget(self._back_btn)
+        title_row.addWidget(self._back_btn)
 
         self._title_lbl = QLabel("LinguaPop")
-        self._title_lbl.setObjectName("QueryTitle")
+        self._title_lbl.setObjectName("WordTitle")
         self._title_lbl.setWordWrap(True)
         self._title_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._title_lbl.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        top_row.addWidget(self._title_lbl, 1)
-
-        self._search_toggle_btn = QPushButton("🔍")
-        self._search_toggle_btn.setObjectName("IconBtn")
-        self._search_toggle_btn.setToolTip("Manuel kelime/ifade ara")
-        self._search_toggle_btn.clicked.connect(self._toggle_search_bar)
-        top_row.addWidget(self._search_toggle_btn)
-
-        self._bookmark_btn = QPushButton("☆")
-        self._bookmark_btn.setObjectName("IconBtn")
-        self._bookmark_btn.setToolTip("Kelime Defterine Kaydet")
-        self._bookmark_btn.clicked.connect(self._on_bookmark_clicked)
-        top_row.addWidget(self._bookmark_btn)
-
-        self._copy_btn = QPushButton("📋")
-        self._copy_btn.setObjectName("IconBtn")
-        self._copy_btn.setToolTip("Türkçe çeviriyi kopyala")
-        self._copy_btn.clicked.connect(self._on_copy_clicked)
-        top_row.addWidget(self._copy_btn)
-
-        self._pin_btn = QPushButton("📌")
-        self._pin_btn.setObjectName("IconBtn")
-        self._pin_btn.setToolTip("Pencereyi sabitle (dışarı tıklanınca kapanmasın)")
-        self._pin_btn.clicked.connect(self._toggle_pin)
-        top_row.addWidget(self._pin_btn)
-
-        self._close_btn = QPushButton("✕")
-        self._close_btn.setObjectName("IconBtn")
-        self._close_btn.setToolTip("Kapat (Esc)")
-        self._close_btn.clicked.connect(self.hide)
-        top_row.addWidget(self._close_btn)
-
-        header_v.addLayout(top_row)
-
-        # İkinci satır: Tür etiketi + IPA fonetik + US/UK telaffuz butonları
-        self._meta_row_widget = QWidget(self._header)
-        meta_row = QHBoxLayout(self._meta_row_widget)
-        meta_row.setContentsMargins(0, 0, 0, 0)
-        meta_row.setSpacing(8)
-
-        self._kind_badge = QLabel("Kelime")
-        self._kind_badge.setObjectName("KindBadge")
-        meta_row.addWidget(self._kind_badge)
+        title_row.addWidget(self._title_lbl, 1)
 
         self._phonetic_lbl = QLabel("")
         self._phonetic_lbl.setObjectName("PhoneticLabel")
         self._phonetic_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        meta_row.addWidget(self._phonetic_lbl)
+        self._phonetic_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        title_row.addWidget(self._phonetic_lbl)
 
-        meta_row.addStretch(1)
+        top_v.addLayout(title_row)
 
-        self._audio_us_btn = QPushButton("🔊 Dinle")
-        self._audio_us_btn.setObjectName("AudioBtn")
-        self._audio_us_btn.setToolTip("Amerikan telaffuzunu dinle")
-        self._audio_us_btn.clicked.connect(lambda: self._emit_audio("us"))
-        meta_row.addWidget(self._audio_us_btn)
-
-        self._audio_uk_btn = QPushButton("🔊 UK")
-        self._audio_uk_btn.setObjectName("AudioBtn")
-        self._audio_uk_btn.setToolTip("İngiliz telaffuzunu dinle")
-        self._audio_uk_btn.setVisible(False)
-        self._audio_uk_btn.clicked.connect(lambda: self._emit_audio("uk"))
-        meta_row.addWidget(self._audio_uk_btn)
-
-        header_v.addWidget(self._meta_row_widget)
-
-        # İsteğe bağlı manuel arama çubuğu
-        self._search_bar = QWidget(self._header)
-        sb_layout = QHBoxLayout(self._search_bar)
-        sb_layout.setContentsMargins(0, 4, 0, 0)
-        sb_layout.setSpacing(6)
+        # İsteğe bağlı manuel arama kutusu
+        self._search_bar = QWidget(self._top_header)
+        sb_h = QHBoxLayout(self._search_bar)
+        sb_h.setContentsMargins(0, 4, 0, 0)
+        sb_h.setSpacing(6)
 
         self._search_input = QLineEdit()
         self._search_input.setObjectName("QuickSearchInput")
-        self._search_input.setPlaceholderText("İngilizce kelime veya ifade yazın + Enter...")
+        self._search_input.setPlaceholderText("Kelime veya ifade yaz, Enter'a bas...")
         self._search_input.returnPressed.connect(self._submit_manual_search)
-        sb_layout.addWidget(self._search_input, 1)
+        sb_h.addWidget(self._search_input, 1)
 
-        search_go = QPushButton("Ara")
-        search_go.setObjectName("PrimaryBtn")
-        search_go.clicked.connect(self._submit_manual_search)
-        sb_layout.addWidget(search_go)
+        go_btn = QPushButton("Ara")
+        go_btn.setObjectName("ActionBtn")
+        go_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        go_btn.clicked.connect(self._submit_manual_search)
+        sb_h.addWidget(go_btn)
 
         self._search_bar.setVisible(False)
-        header_v.addWidget(self._search_bar)
+        top_v.addWidget(self._search_bar)
 
-        card_layout.addWidget(self._header)
+        right_v.addWidget(self._top_header)
 
-        # --- KAYDIRILABİLİR İÇERİK ALANI ---
-        self._scroll = QScrollArea(self._card)
+        # Kaydırılabilir ferah içerik
+        self._scroll = QScrollArea(self._reading)
         self._scroll.setWidgetResizable(True)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         self._body_container = QWidget()
         self._body_layout = QVBoxLayout(self._body_container)
-        self._body_layout.setContentsMargins(14, 12, 14, 12)
-        self._body_layout.setSpacing(10)
+        self._body_layout.setContentsMargins(0, 2, 4, 4)
+        self._body_layout.setSpacing(9)
         self._scroll.setWidget(self._body_container)
 
-        card_layout.addWidget(self._scroll, 1)
+        right_v.addWidget(self._scroll, 1)
 
-        # --- ALT BİLGİ ÇUBUĞU ---
-        self._footer = QWidget(self._card)
-        self._footer.setObjectName("FooterBar")
-        footer_h = QHBoxLayout(self._footer)
-        footer_h.setContentsMargins(14, 7, 12, 7)
-        footer_h.setSpacing(8)
+        # Sessiz alt bilgi satırı
+        foot_h = QHBoxLayout()
+        foot_h.setContentsMargins(0, 2, 0, 0)
+        foot_h.setSpacing(8)
 
         self._source_lbl = QLabel("Hazır")
         self._source_lbl.setObjectName("MutedText")
-        footer_h.addWidget(self._source_lbl, 1)
+        foot_h.addWidget(self._source_lbl, 1)
 
-        vocab_btn = QPushButton("📚 Defter")
-        vocab_btn.setObjectName("IconBtn")
-        vocab_btn.setToolTip("Kelime Defteri ve Geçmiş")
-        vocab_btn.clicked.connect(self.open_vocab_requested.emit)
-        footer_h.addWidget(vocab_btn)
+        esc_lbl = QLabel("Esc · Kapat")
+        esc_lbl.setObjectName("MutedText")
+        foot_h.addWidget(esc_lbl)
 
-        settings_btn = QPushButton("⚙️")
-        settings_btn.setObjectName("IconBtn")
-        settings_btn.setToolTip("Ayarlar")
-        settings_btn.clicked.connect(self.open_settings_requested.emit)
-        footer_h.addWidget(settings_btn)
-
-        card_layout.addWidget(self._footer)
-
+        right_v.addLayout(foot_h)
+        split.addWidget(self._reading, 1)
         outer.addWidget(self._card)
 
-        self._fade_anim = QPropertyAnimation(self, b"windowOpacity")
-        self._fade_anim.setDuration(130)
+    def _make_spine_btn(self, tooltip: str, slot) -> QPushButton:
+        btn = QPushButton(self._spine)
+        btn.setObjectName("SpineBtn")
+        btn.setIconSize(QSize(16, 16))
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip(tooltip)
+        btn.clicked.connect(slot)
+        return btn
+
+    def _refresh_icons(self) -> None:
+        p = get_palette(self._theme)
+        self._wave_btn.set_colors(p["accent"], p["accent_hover"], p["accent_ink"])
+
+        self._bookmark_btn.setIcon(
+            create_glyph_icon(
+                "bookmark",
+                color=p["accent"] if self._saved else p["text_secondary"],
+                size=16,
+                filled=self._saved,
+            )
+        )
+        self._pin_btn.setIcon(
+            create_glyph_icon(
+                "pin",
+                color=p["accent"] if self._pinned else p["text_secondary"],
+                size=16,
+                filled=self._pinned,
+            )
+        )
+        self._copy_btn.setIcon(create_glyph_icon("copy", color=p["text_secondary"], size=16))
+        self._search_btn.setIcon(create_glyph_icon("search", color=p["text_secondary"], size=16))
+        self._vocab_btn.setIcon(create_glyph_icon("book", color=p["text_secondary"], size=16))
+        self._settings_btn.setIcon(create_glyph_icon("settings", color=p["text_secondary"], size=16))
+        self._close_btn.setIcon(create_glyph_icon("close", color=p["text_muted"], size=15))
+        self._back_btn.setIcon(create_glyph_icon("back", color=p["text_secondary"], size=16))
 
     def apply_theme(self, theme: str) -> None:
         self._theme = theme
         self.setStyleSheet(build_popup_stylesheet(theme))
+        self._refresh_icons()
         if self._current_result is not None:
             self.show_result(
                 self._current_result,
-                is_saved=self._bookmark_btn.property("active") == "true",
+                is_saved=self._saved,
                 has_gemini_key=self._has_gemini_key,
                 reposition=False,
             )
+
+    def set_preferred_accent(self, accent: str) -> None:
+        self._accent = "uk" if (accent or "").lower() == "uk" else "us"
+        self._accent_btn.setText(self._accent.upper())
 
     def set_has_gemini_key(self, has_key: bool) -> None:
         self._has_gemini_key = has_key
 
     def show_loading(self, query: str, anchor: Optional[QPoint] = None, push_nav: bool = False) -> None:
-        """Anında yükleniyor durumunu gösterir (~20ms)."""
+        """Anında yükleniyor durumunu gösterir."""
         if push_nav and self._current_result and self._current_result.query:
             if self._current_result.query.lower() != query.lower():
                 self._nav_stack.append(self._current_result.query)
@@ -359,18 +386,18 @@ class PopupWindow(QWidget):
 
         self._back_btn.setVisible(bool(self._nav_stack))
         self._search_bar.setVisible(False)
-        self._meta_row_widget.setVisible(False)
-        self._title_lbl.setText(query if len(query) <= 72 else query[:69] + "...")
-        self._source_lbl.setText("Ücretsiz API'lerden getiriliyor...")
+        self._title_lbl.setText(query if len(query) <= 64 else query[:61] + "...")
+        self._phonetic_lbl.setText("")
+        self._source_lbl.setText("Aranıyor...")
 
         self._clear_body()
-        loading_lbl = QLabel("⏳  Çeviri, bağlam açıklaması ve telaffuz yükleniyor...")
+        loading_lbl = QLabel("Anlam, bağlam ve telaffuz getiriliyor...")
         loading_lbl.setObjectName("SubtleText")
         loading_lbl.setWordWrap(True)
         self._body_layout.addWidget(loading_lbl)
         self._body_layout.addStretch(1)
 
-        self._present_window(anchor=anchor, compact_height=180)
+        self._present_window(anchor=anchor, compact_height=280)
 
     def show_quick_search(
         self,
@@ -383,58 +410,59 @@ class PopupWindow(QWidget):
         self._nav_stack.clear()
         self._back_btn.setVisible(False)
         self._current_result = None
-        self._title_lbl.setText("LinguaPop Hazır! ✨" if is_startup else "LinguaPop — Hızlı Arama")
-        self._meta_row_widget.setVisible(False)
+        self._title_lbl.setText("LinguaPop hazır" if is_startup else "Hızlı arama")
+        self._phonetic_lbl.setText(hotkey_label if hotkey_label else "")
         self._search_bar.setVisible(True)
         self._search_input.clear()
 
         if is_startup and hotkey_label:
-            self._source_lbl.setText(f"Sistem tepsisinde çalışıyor · Kısayol: {hotkey_label}")
+            self._source_lbl.setText(f"Sistem tepsisinde aktif · {hotkey_label}")
         else:
-            self._source_lbl.setText("Herhangi bir yerde metin seçip kısayola basabilirsiniz")
+            self._source_lbl.setText("Metin seçip kısayola bas veya yaz")
 
         self._clear_body()
         if is_startup:
             hk_text = hotkey_label or "Ctrl+Shift+D"
+            p = get_palette(self._theme)
             tip = QLabel(
-                f"Tarayıcı, PDF veya herhangi bir uygulamada İngilizce metin seçip "
-                f"<b>{html.escape(hk_text)}</b> tuşlarına basmanız yeterli.\n"
-                "Bu pencereyi kapatsanız bile uygulama sağ alttaki sistem tepsisinde (L) çalışmaya devam eder."
+                f"Tarayıcı, PDF veya herhangi bir belgede İngilizce metin seçip "
+                f'<span style="color:{p["accent"]}; font-weight:700;">{html.escape(hk_text)}</span> '
+                f"tuşlarına bas.<br>Kapatsan da sağ alttaki sistem tepsisinde (L) sessizce bekler."
             )
             tip.setTextFormat(Qt.TextFormat.RichText)
             tip.setObjectName("BodyText")
             tip.setWordWrap(True)
             self._body_layout.addWidget(tip)
 
-            self._add_section_title("HEMEN DENE")
+            self._body_layout.addWidget(_make_divider())
+            self._add_section_label("HEMEN DENE")
             demo_row = QWidget()
             flow = FlowLayout(demo_row, h_spacing=6, v_spacing=6)
             flow.setContentsMargins(0, 0, 0, 0)
             for sample in ("ephemeral", "break the ice", "ubiquitous"):
-                btn = QPushButton(f"🔎 {sample}")
-                btn.setObjectName("ChipBtn")
+                btn = QPushButton(sample)
+                btn.setObjectName("SynChip")
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.clicked.connect(lambda _c=False, w=sample: self.lookup_requested.emit(w))
                 flow.addWidget(btn)
             self._body_layout.addWidget(demo_row)
         else:
-            tip = QLabel(
-                "Aramak istediğiniz İngilizce kelime, deyim veya cümleyi yukarıya yazıp Enter'a basın."
-            )
+            tip = QLabel("İngilizce kelime, deyim veya cümleyi yukarıya yazıp Enter'a bas.")
             tip.setObjectName("SubtleText")
             tip.setWordWrap(True)
             self._body_layout.addWidget(tip)
 
         hint = (clipboard_hint or "").strip()
         if hint and len(hint) <= 120:
-            preview = hint if len(hint) <= 44 else hint[:41] + "..."
-            btn = QPushButton(f"📋 Panodakini ara: {preview}")
-            btn.setObjectName("ChipBtn")
+            preview = hint if len(hint) <= 40 else hint[:37] + "..."
+            btn = QPushButton(f"Panodakini ara: {preview}")
+            btn.setObjectName("SynChip")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.clicked.connect(lambda: self.lookup_requested.emit(hint))
             self._body_layout.addWidget(btn)
 
         self._body_layout.addStretch(1)
-        self._present_window(anchor=anchor, compact_height=295 if is_startup else 225)
+        self._present_window(anchor=anchor, compact_height=315 if is_startup else 290)
         self._search_input.setFocus()
 
     def show_result(
@@ -445,220 +473,218 @@ class PopupWindow(QWidget):
         reposition: bool = False,
         anchor: Optional[QPoint] = None,
     ) -> None:
-        """Birleşik sözlük, bağlam açıklaması, örnekler ve telaffuz sonucunu pop-up'ta çizer."""
+        """Sol omurgalı okuma alanında sözlük, bağlam ve örnekleri ferah biçimde çizer."""
         self._current_result = result
         self._has_gemini_key = has_gemini_key
-        palette = get_palette(self._theme)
+        p = get_palette(self._theme)
 
         self._back_btn.setVisible(bool(self._nav_stack))
         self._search_bar.setVisible(False)
         self._title_lbl.setText(result.query or "Sonuç")
-
-        # Üst meta satırı (tür, fonetik, US/UK ses butonları)
-        self._meta_row_widget.setVisible(bool(result.query and not result.error))
-        self._kind_badge.setText(KIND_LABELS.get(result.kind, "Metin"))
         self._phonetic_lbl.setText(result.phonetic or "")
         self._phonetic_lbl.setVisible(bool(result.phonetic))
-
-        if result.audio_us and result.audio_uk:
-            self._audio_us_btn.setText("🔊 US")
-            self._audio_uk_btn.setText("🔊 UK")
-            self._audio_uk_btn.setVisible(True)
-        else:
-            self._audio_us_btn.setText("🔊 Telaffuz")
-            self._audio_uk_btn.setVisible(False)
 
         self.set_bookmark_state(is_saved)
         self._clear_body()
 
         if result.error:
-            err = QLabel(f"⚠️  {result.error}")
+            err = QLabel(result.error)
             err.setObjectName("ErrorText")
             err.setWordWrap(True)
             self._body_layout.addWidget(err)
             self._body_layout.addStretch(1)
             self._source_lbl.setText("Bağlantı hatası")
-            self._present_window(anchor=anchor if reposition else None, compact_height=190)
+            self._present_window(anchor=anchor if reposition else None, compact_height=290)
             return
 
-        # 1. ANA TÜRKÇE ÇEVİRİ KARTI (Hero Box)
+        # 1. TÜR ETİKETİ + ANA TÜRKÇE ANLAM
+        primary_pos = (
+            result.meanings_by_pos[0].pos_tr
+            if result.meanings_by_pos
+            else KIND_LABELS.get(result.kind, "Metin")
+        )
+        pos_bg, pos_fg = get_pos_colors(primary_pos, self._theme)
+
+        hero_row = QHBoxLayout()
+        hero_row.setContentsMargins(0, 0, 0, 0)
+        hero_row.setSpacing(8)
+
+        pos_tag = QLabel(primary_pos)
+        pos_tag.setObjectName("PosTag")
+        pos_tag.setStyleSheet(
+            f"background-color: {pos_bg}; color: {pos_fg}; border-radius: 9px; padding: 2px 9px;"
+        )
+        pos_tag.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        hero_row.addWidget(pos_tag, 0, Qt.AlignmentFlag.AlignTop)
+
         if result.primary_translation:
-            hero = QFrame()
-            hero.setObjectName("HeroBox")
-            hero_l = QVBoxLayout(hero)
-            hero_l.setContentsMargins(12, 10, 12, 10)
-            hero_l.setSpacing(2)
+            tr_lbl = QLabel(result.primary_translation)
+            tr_lbl.setObjectName("MainTranslation")
+            tr_lbl.setWordWrap(True)
+            tr_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            hero_row.addWidget(tr_lbl, 1)
 
-            hero_lbl = QLabel(result.primary_translation)
-            hero_lbl.setObjectName("HeroTranslation")
-            hero_lbl.setWordWrap(True)
-            hero_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            hero_l.addWidget(hero_lbl)
+        hero_wrap = QWidget()
+        hero_wrap.setLayout(hero_row)
+        self._body_layout.addWidget(hero_wrap)
 
-            self._body_layout.addWidget(hero)
-
-        # 2. SÖZCÜK TÜRLERİNE GÖRE ANLAMLAR VE NÜANSLAR
+        # 2. DİĞER ANLAMLAR VE NÜANSLAR (Kutu yığını olmadan temiz akış)
         if result.meanings_by_pos:
-            self._add_section_title("ANLAMLAR & NÜANSLAR")
-            for pos_group in result.meanings_by_pos[:4]:
-                pos_card = QFrame()
-                pos_card.setObjectName("ContextCard")
-                pl = QVBoxLayout(pos_card)
-                pl.setContentsMargins(10, 8, 10, 8)
-                pl.setSpacing(5)
-
-                pill_row = QHBoxLayout()
-                pill = QLabel(pos_group.pos_tr)
-                pill.setObjectName("PosPill")
-                pill_row.addWidget(pill)
-                pill_row.addStretch(1)
-                pl.addLayout(pill_row)
-
+            for pos_group in result.meanings_by_pos[:3]:
+                chunks = []
                 for item in pos_group.items[:4]:
                     if item.nuances_en:
-                        nuance_str = ", ".join(item.nuances_en[:3])
-                        line_html = (
-                            f"<b>{html.escape(item.term_tr)}</b> "
-                            f'<span style="color:{palette["text_secondary"]};">({html.escape(nuance_str)})</span>'
+                        nuance = ", ".join(item.nuances_en[:2])
+                        chunks.append(
+                            f'<b>{html.escape(item.term_tr)}</b> '
+                            f'<span style="color:{p["text_muted"]};">({html.escape(nuance)})</span>'
                         )
                     else:
-                        line_html = f"<b>{html.escape(item.term_tr)}</b>"
-
-                    lbl = QLabel(line_html)
-                    lbl.setObjectName("BodyText")
-                    lbl.setWordWrap(True)
-                    lbl.setTextFormat(Qt.TextFormat.RichText)
-                    lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                    pl.addWidget(lbl)
-
-                self._body_layout.addWidget(pos_card)
+                        chunks.append(f"<b>{html.escape(item.term_tr)}</b>")
+                if not chunks:
+                    continue
+                _, fg = get_pos_colors(pos_group.pos_tr, self._theme)
+                prefix = (
+                    f'<span style="color:{fg}; font-weight:700;">{html.escape(pos_group.pos_tr)}</span> · '
+                    if len(result.meanings_by_pos) > 1
+                    else ""
+                )
+                line_lbl = QLabel(prefix + "  ·  ".join(chunks))
+                line_lbl.setObjectName("SubtleText")
+                line_lbl.setWordWrap(True)
+                line_lbl.setTextFormat(Qt.TextFormat.RichText)
+                line_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                self._body_layout.addWidget(line_lbl)
 
         # 3. BAĞLAM & KULLANIM AÇIKLAMASI
         if result.context_notes:
-            self._add_section_title("BAĞLAM & KULLANIM AÇIKLAMASI")
-            for note in result.context_notes[:3]:
-                card = QFrame()
-                card.setObjectName("ContextCard")
-                cl = QVBoxLayout(card)
-                cl.setContentsMargins(10, 9, 10, 9)
-                cl.setSpacing(5)
+            self._body_layout.addWidget(_make_divider())
+            self._add_section_label("BAĞLAM & KULLANIM")
 
-                top_h = QHBoxLayout()
-                pos_lbl = QLabel(note.pos_tr)
-                pos_lbl.setObjectName("PosPill")
-                top_h.addWidget(pos_lbl)
-                top_h.addStretch(1)
-                cl.addLayout(top_h)
-
+            for note in result.context_notes[:2]:
                 if note.definition_tr:
                     tr_def = QLabel(note.definition_tr)
                     tr_def.setObjectName("BodyText")
                     tr_def.setWordWrap(True)
                     tr_def.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                    cl.addWidget(tr_def)
+                    self._body_layout.addWidget(tr_def)
 
                 if note.definition_en:
                     en_def = QLabel(note.definition_en)
-                    en_def.setObjectName("SubtleText" if note.definition_tr else "BodyText")
+                    en_def.setObjectName("MutedText" if note.definition_tr else "BodyText")
                     en_def.setWordWrap(True)
                     en_def.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                    cl.addWidget(en_def)
+                    self._body_layout.addWidget(en_def)
 
                 if note.example_en:
+                    quote = QFrame()
+                    quote.setObjectName("QuoteBlock")
+                    ql = QVBoxLayout(quote)
+                    ql.setContentsMargins(10, 7, 10, 7)
+                    ql.setSpacing(3)
+
                     ex_html = (
-                        f'“{_highlight_query_html(note.example_en, result.query, palette["cyan"])}”'
+                        f'“{_highlight_query_html(note.example_en, result.query, p["accent"])}”'
                     )
-                    ex_en_lbl = QLabel(ex_html)
-                    ex_en_lbl.setObjectName("BodyText")
-                    ex_en_lbl.setWordWrap(True)
-                    ex_en_lbl.setTextFormat(Qt.TextFormat.RichText)
-                    ex_en_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                    cl.addWidget(ex_en_lbl)
+                    ex_en = QLabel(ex_html)
+                    ex_en.setObjectName("BodyText")
+                    ex_en.setWordWrap(True)
+                    ex_en.setTextFormat(Qt.TextFormat.RichText)
+                    ex_en.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                    ql.addWidget(ex_en)
 
                     if note.example_tr:
-                        ex_tr_lbl = QLabel(f"↳ {note.example_tr}")
-                        ex_tr_lbl.setObjectName("SubtleText")
-                        ex_tr_lbl.setWordWrap(True)
-                        ex_tr_lbl.setTextInteractionFlags(
-                            Qt.TextInteractionFlag.TextSelectableByMouse
-                        )
-                        cl.addWidget(ex_tr_lbl)
+                        ex_tr = QLabel(note.example_tr)
+                        ex_tr.setObjectName("SubtleText")
+                        ex_tr.setWordWrap(True)
+                        ex_tr.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                        ql.addWidget(ex_tr)
 
-                self._body_layout.addWidget(card)
+                    self._body_layout.addWidget(quote)
 
-        # 4. EK ÖRNEK CÜMLELER
-        if result.examples:
-            self._add_section_title("ÖRNEK CÜMLELER")
-            ex_card = QFrame()
-            ex_card.setObjectName("ContextCard")
-            el = QVBoxLayout(ex_card)
-            el.setContentsMargins(10, 8, 10, 8)
-            el.setSpacing(6)
+        # 4. EK ÖRNEK CÜMLELER (Bağlam notunda örnek yoksa göster)
+        has_note_example = any(n.example_en for n in result.context_notes[:2])
+        if result.examples and not has_note_example:
+            self._body_layout.addWidget(_make_divider())
+            self._add_section_label("ÖRNEK KULLANIM")
+            for ex in result.examples[:2]:
+                quote = QFrame()
+                quote.setObjectName("QuoteBlock")
+                ql = QVBoxLayout(quote)
+                ql.setContentsMargins(10, 7, 10, 7)
+                ql.setSpacing(3)
 
-            for ex in result.examples[:3]:
-                en_html = f'• {_highlight_query_html(ex.en, result.query, palette["cyan"])}'
-                en_lbl = QLabel(en_html)
+                ex_html = f'“{_highlight_query_html(ex.en, result.query, p["accent"])}”'
+                en_lbl = QLabel(ex_html)
                 en_lbl.setObjectName("BodyText")
                 en_lbl.setWordWrap(True)
                 en_lbl.setTextFormat(Qt.TextFormat.RichText)
                 en_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                el.addWidget(en_lbl)
+                ql.addWidget(en_lbl)
 
                 if ex.tr:
-                    tr_lbl = QLabel(f"   {ex.tr}")
+                    tr_lbl = QLabel(ex.tr)
                     tr_lbl.setObjectName("SubtleText")
                     tr_lbl.setWordWrap(True)
                     tr_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                    el.addWidget(tr_lbl)
+                    ql.addWidget(tr_lbl)
 
-            self._body_layout.addWidget(ex_card)
+                self._body_layout.addWidget(quote)
 
-        # 5. EŞ ANLAMLILAR (Tıklanabilir chip'ler)
+        # 5. EŞ ANLAMLILAR (Tıklanabilir neşeli rozetler)
         if result.synonyms:
-            self._add_section_title("EŞ ANLAMLILAR (tıklayıp bak)")
+            self._body_layout.addWidget(_make_divider())
+            self._add_section_label("EŞ ANLAMLILAR")
             chips_widget = QWidget()
             flow = FlowLayout(chips_widget, h_spacing=6, v_spacing=6)
             flow.setContentsMargins(0, 0, 0, 0)
-            for syn in result.synonyms[:8]:
+            for syn in result.synonyms[:7]:
                 chip = QPushButton(syn)
-                chip.setObjectName("ChipBtn")
+                chip.setObjectName("SynChip")
                 chip.setCursor(Qt.CursorShape.PointingHandCursor)
-                chip.clicked.connect(lambda _checked=False, w=syn: self._on_synonym_clicked(w))
+                chip.clicked.connect(lambda _c=False, w=syn: self._on_synonym_clicked(w))
                 flow.addWidget(chip)
             self._body_layout.addWidget(chips_widget)
 
         # 6. İSTEĞE BAĞLI AI BAĞLAM ANALİZİ
         if result.ai_context:
-            self._add_section_title("✨ AI BAĞLAM & DEYİM ANALİZİ")
-            ai_card = QFrame()
-            ai_card.setObjectName("AiCard")
-            al = QVBoxLayout(ai_card)
-            al.setContentsMargins(10, 9, 10, 9)
+            self._body_layout.addWidget(_make_divider())
+            self._add_section_label("AI BAĞLAM ANALİZİ")
+            ai_box = QFrame()
+            ai_box.setObjectName("AiBlock")
+            al = QVBoxLayout(ai_box)
+            al.setContentsMargins(10, 8, 10, 8)
             ai_lbl = QLabel(result.ai_context)
             ai_lbl.setObjectName("BodyText")
             ai_lbl.setWordWrap(True)
             ai_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             al.addWidget(ai_lbl)
-            self._body_layout.addWidget(ai_card)
+            self._body_layout.addWidget(ai_box)
         elif has_gemini_key:
-            self._ai_btn = QPushButton("✨ AI ile Bağlam ve Deyim Analizi Yap")
-            self._ai_btn.setObjectName("ChipBtn")
+            self._ai_btn = QPushButton("AI ile bağlam ve deyim analizi yap")
+            self._ai_btn.setObjectName("SynChip")
+            self._ai_btn.setIcon(create_glyph_icon("spark", color=p["coral"], size=14, filled=True))
+            self._ai_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             self._ai_btn.clicked.connect(self._on_ai_clicked)
             self._body_layout.addWidget(self._ai_btn)
 
         self._body_layout.addStretch(1)
 
-        # Alt kaynak bilgisi
         src_parts = list(result.sources)
         if result.from_cache:
-            src_parts.append("Önbellek ⚡")
+            src_parts.append("Önbellek")
         self._source_lbl.setText(" · ".join(src_parts) if src_parts else "LinguaPop")
 
-        # Dinamik yükseklik hesapla ve pencereyi konumlandır
+        # Yükseklik: sol omurga ikonları rahat sığacak en az 310px, içerikle max_height'a kadar
         self._body_container.adjustSize()
         desired_h = min(
             self._max_height,
-            max(220, self._header.sizeHint().height() + self._body_container.sizeHint().height() + self._footer.sizeHint().height() + 36),
+            max(
+                315,
+                self._top_header.sizeHint().height()
+                + self._body_container.sizeHint().height()
+                + 62,
+            ),
         )
         self._present_window(
             anchor=anchor if reposition or not self.isVisible() else None,
@@ -666,23 +692,18 @@ class PopupWindow(QWidget):
         )
 
     def set_bookmark_state(self, saved: bool) -> None:
-        self._bookmark_btn.setText("★" if saved else "☆")
-        self._bookmark_btn.setProperty("active", "true" if saved else "false")
+        self._saved = bool(saved)
+        self._bookmark_btn.setProperty("active", "true" if self._saved else "false")
         self._bookmark_btn.style().unpolish(self._bookmark_btn)
         self._bookmark_btn.style().polish(self._bookmark_btn)
+        self._refresh_icons()
 
     def set_audio_busy(self, busy: bool) -> None:
-        if busy:
-            self._audio_us_btn.setText("🔊 Çalıyor...")
-        else:
-            if self._current_result and self._current_result.audio_us and self._current_result.audio_uk:
-                self._audio_us_btn.setText("🔊 US")
-            else:
-                self._audio_us_btn.setText("🔊 Telaffuz")
+        self._wave_btn.set_playing(busy)
 
-    def _add_section_title(self, text: str) -> None:
+    def _add_section_label(self, text: str) -> None:
         lbl = QLabel(text)
-        lbl.setObjectName("SectionTitle")
+        lbl.setObjectName("SectionLabel")
         self._body_layout.addWidget(lbl)
 
     def _clear_body(self) -> None:
@@ -693,8 +714,9 @@ class PopupWindow(QWidget):
                 widget.deleteLater()
 
     def _present_window(self, anchor: Optional[QPoint], compact_height: int) -> None:
-        self._card.setFixedHeight(compact_height)
-        self.resize(self._card_width + 24, compact_height + 24)
+        final_h = max(305, compact_height)
+        self._card.setFixedHeight(final_h)
+        self.resize(self._card_width + 28, final_h + 28)
 
         if anchor is not None or not self.isVisible():
             pos = anchor if anchor is not None else QCursor.pos()
@@ -707,14 +729,12 @@ class PopupWindow(QWidget):
         self.activateWindow()
 
     def _position_near(self, cursor_pos: QPoint) -> None:
-        """Pop-up'ı çoklu monitörde bile ekran dışına taşmadan imlecin hemen yanına yerleştirir."""
         screen = QGuiApplication.screenAt(cursor_pos) or QGuiApplication.primaryScreen()
         avail = screen.availableGeometry() if screen else QRect(0, 0, 1920, 1080)
 
         w = self.width()
         h = self.height()
 
-        # İmlecin biraz sağ-altında aç; sığmazsa sola veya yukarı al
         x = cursor_pos.x() + 14
         y = cursor_pos.y() + 20
 
@@ -727,7 +747,12 @@ class PopupWindow(QWidget):
         y = max(avail.top() + 6, min(y, avail.bottom() - h - 6))
         self.move(x, y)
 
-    # --- ETKİLEŞİM YÖNETİCİLERİ ---
+    # --- ETKİLEŞİMLER ---
+
+    def _toggle_accent_and_play(self) -> None:
+        self._accent = "uk" if self._accent == "us" else "us"
+        self._accent_btn.setText(self._accent.upper())
+        self._emit_audio(self._accent)
 
     def _emit_audio(self, accent: str) -> None:
         if self._current_result and self._current_result.query:
@@ -743,8 +768,9 @@ class PopupWindow(QWidget):
         text = self._current_result.primary_translation or self._current_result.query
         if text:
             QApplication.clipboard().setText(text)
-            self._copy_btn.setText("✓")
-            QTimer.singleShot(1100, lambda: self._copy_btn.setText("📋"))
+            p = get_palette(self._theme)
+            self._copy_btn.setIcon(create_glyph_icon("check", color=p["sage"], size=16))
+            QTimer.singleShot(1100, self._refresh_icons)
 
     def _on_synonym_clicked(self, word: str) -> None:
         self.show_loading(word, anchor=None, push_nav=True)
@@ -762,14 +788,15 @@ class PopupWindow(QWidget):
         if self._current_result:
             if hasattr(self, "_ai_btn") and self._ai_btn is not None:
                 self._ai_btn.setEnabled(False)
-                self._ai_btn.setText("⏳ AI bağlam analizi hazırlanıyor...")
+                self._ai_btn.setText("AI bağlam analizi hazırlanıyor...")
             self.ai_explain_requested.emit(self._current_result)
 
     def _toggle_pin(self) -> None:
         self._pinned = not self._pinned
-        self._pin_btn.setProperty("pinned", "true" if self._pinned else "false")
+        self._pin_btn.setProperty("active", "true" if self._pinned else "false")
         self._pin_btn.style().unpolish(self._pin_btn)
         self._pin_btn.style().polish(self._pin_btn)
+        self._refresh_icons()
 
     def _toggle_search_bar(self) -> None:
         visible = not self._search_bar.isVisible()
@@ -802,8 +829,11 @@ class PopupWindow(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            local_pos = event.position().toPoint()
-            if self._header.geometry().contains(self._card.mapFromParent(local_pos)):
+            card_pos = self._card.mapFromParent(event.position().toPoint())
+            # Sol omurga boşluğu veya sağ üst başlık üzerinden sürüklenebilir
+            in_spine = self._spine.geometry().contains(card_pos)
+            in_top = self._reading.geometry().contains(card_pos) and card_pos.y() < 56
+            if in_spine or in_top:
                 self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
                 event.accept()
                 return

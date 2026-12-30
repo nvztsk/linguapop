@@ -236,6 +236,7 @@ class LinguaPopController(QObject):
             width=self._config.popup_width,
             max_height=self._config.popup_max_height,
         )
+        self._popup.set_preferred_accent(self._config.preferred_accent)
         self._popup.set_has_gemini_key(bool(self._config.gemini_api_key))
         self._popup.lookup_requested.connect(self._lookup_from_ui)
         self._popup.audio_requested.connect(self._play_audio)
@@ -269,20 +270,20 @@ class LinguaPopController(QObject):
 
         # Referansı self üzerinde sakla (PySide6'da GC'nin menüyü silmesini önler)
         self._tray_menu = QMenu()
-        act_search = QAction("🔍 Hızlı Sözlük Ara", self._tray_menu)
+        act_search = QAction("Hızlı Sözlük Ara", self._tray_menu)
         act_search.triggered.connect(self.open_quick_search)
         self._tray_menu.addAction(act_search)
 
-        act_vocab = QAction("📚 Kelime Defteri & Geçmiş", self._tray_menu)
+        act_vocab = QAction("Kelime Defteri ve Geçmiş", self._tray_menu)
         act_vocab.triggered.connect(self.open_vocabulary)
         self._tray_menu.addAction(act_vocab)
 
-        act_settings = QAction("⚙️ Ayarlar", self._tray_menu)
+        act_settings = QAction("Ayarlar", self._tray_menu)
         act_settings.triggered.connect(self.open_settings)
         self._tray_menu.addAction(act_settings)
 
         self._tray_menu.addSeparator()
-        act_quit = QAction("❌ Çıkış", self._tray_menu)
+        act_quit = QAction("Çıkış", self._tray_menu)
         act_quit.triggered.connect(self.shutdown)
         self._tray_menu.addAction(act_quit)
 
@@ -571,6 +572,7 @@ class LinguaPopController(QObject):
         save_config(new_cfg)
 
         self._popup.apply_theme(new_cfg.theme)
+        self._popup.set_preferred_accent(new_cfg.preferred_accent)
         self._popup.set_has_gemini_key(bool(new_cfg.gemini_api_key))
         if self._vocab_win is not None:
             self._vocab_win.apply_theme(new_cfg.theme)

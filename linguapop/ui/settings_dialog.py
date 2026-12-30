@@ -121,7 +121,7 @@ class SettingsDialog(QDialog):
 
         # --- ALT BUTONLAR ---
         bottom = QHBoxLayout()
-        clear_btn = QPushButton("🧹 Önbelleği Temizle")
+        clear_btn = QPushButton("Önbelleği Temizle")
         clear_btn.clicked.connect(self._on_clear_cache)
         bottom.addWidget(clear_btn)
 
