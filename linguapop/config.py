@@ -66,6 +66,7 @@ class AppConfig:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
     auto_ai_for_phrases: bool = False
+    auto_check_updates: bool = True
     cache_ttl_days: int = 30
 
     def ensure_dirs(self) -> None:

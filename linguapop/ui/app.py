@@ -18,7 +18,7 @@ from PySide6.QtCore import (
     QUrl,
     Signal,
 )
-from PySide6.QtGui import QAction, QCursor, QGuiApplication
+from PySide6.QtGui import QAction, QCursor, QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 
@@ -35,6 +35,7 @@ from ..history_store import HistoryStore
 from ..lookup_service import LookupResult, LookupService
 from ..pronunciation import PronunciationService
 from ..text_cleaner import clean_selected_text
+from ..updater import UpdateInfo, UpdateService
 from ..win32_bridge import (
     IS_WINDOWS,
     get_clipboard_sequence_number,
@@ -56,6 +57,64 @@ class _WorkerSignals(QObject):
     lookup_done = Signal(int, object)  # (request_id, LookupResult)
     ai_done = Signal(int, object)  # (request_id, LookupResult)
     audio_ready = Signal(str, str)  # (local_path_or_empty, fallback_text)
+    update_checked = Signal(object, bool)  # (UpdateInfo, manual_trigger)
+    update_applied = Signal(bool, str)  # (success, error_or_message)
+
+
+class _UpdateCheckWorker(QRunnable):
+    def __init__(
+        self,
+        updater: UpdateService,
+        manual: bool,
+        signals: _WorkerSignals,
+    ) -> None:
+        super().__init__()
+        self._updater = updater
+        self._manual = manual
+        self._signals = signals
+
+    def run(self) -> None:
+        is_frozen = bool(getattr(sys, "frozen", False))
+        info = self._updater.check_for_updates(check_release_exe=is_frozen)
+        self._signals.update_checked.emit(info, self._manual)
+
+
+class _UpdateApplyWorker(QRunnable):
+    def __init__(
+        self,
+        updater: UpdateService,
+        info: UpdateInfo,
+        signals: _WorkerSignals,
+    ) -> None:
+        super().__init__()
+        self._updater = updater
+        self._info = info
+        self._signals = signals
+
+    def run(self) -> None:
+        try:
+            is_frozen = bool(getattr(sys, "frozen", False))
+            if is_frozen:
+                if self._info.exe_asset_url:
+                    self._updater.launch_windows_exe_updater(
+                        self._info.exe_asset_url, Path(sys.executable)
+                    )
+                    self._signals.update_applied.emit(True, "")
+                    return
+                self._signals.update_applied.emit(False, "OPEN_REPO")
+                return
+
+            install_dir = Path(__file__).resolve().parent.parent.parent
+            staged = self._updater.stage_source_update(self._info.download_url)
+            launched = self._updater.launch_windows_source_updater(staged, install_dir)
+            if not launched:
+                self._signals.update_applied.emit(
+                    False, "Otomatik güncelleme yalnızca Windows'ta desteklenir."
+                )
+                return
+            self._signals.update_applied.emit(True, "")
+        except Exception as exc:
+            self._signals.update_applied.emit(False, str(exc))
 
 
 class _LookupWorker(QRunnable):
@@ -200,11 +259,16 @@ class LinguaPopController(QObject):
         self._store = HistoryStore()
         self._service = LookupService()
         self._pronunciation = PronunciationService()
+        self._updater = UpdateService()
+        self._update_in_progress = False
+        self._pending_update_info: Optional[UpdateInfo] = None
         self._pool = QThreadPool.globalInstance()
         self._signals = _WorkerSignals()
         self._signals.lookup_done.connect(self._on_lookup_done)
         self._signals.ai_done.connect(self._on_ai_done)
         self._signals.audio_ready.connect(self._on_audio_ready)
+        self._signals.update_checked.connect(self._on_update_checked)
+        self._signals.update_applied.connect(self._on_update_applied)
 
         self._request_counter = 0
         self._trigger_vk = 0
@@ -264,9 +328,13 @@ class LinguaPopController(QObject):
         if not self._silent_startup:
             QTimer.singleShot(180, self._show_startup_welcome)
 
+        # Arka planda sessiz GitHub güncelleme kontrolü
+        if self._config.auto_check_updates:
+            QTimer.singleShot(4500, lambda: self.check_for_updates(manual=False))
+
     def _setup_tray(self) -> None:
         self._tray = QSystemTrayIcon(create_app_icon(), self._app)
-        self._tray.setToolTip(f"{__app_name__} — Kısayol: {self._config.hotkey}")
+        self._tray.setToolTip(f"{__app_name__} v{__version__} — Kısayol: {self._config.hotkey}")
 
         # Referansı self üzerinde sakla (PySide6'da GC'nin menüyü silmesini önler)
         self._tray_menu = QMenu()
@@ -281,6 +349,10 @@ class LinguaPopController(QObject):
         act_settings = QAction("Ayarlar", self._tray_menu)
         act_settings.triggered.connect(self.open_settings)
         self._tray_menu.addAction(act_settings)
+
+        act_updates = QAction("Güncellemeleri Kontrol Et", self._tray_menu)
+        act_updates.triggered.connect(lambda: self.check_for_updates(manual=True))
+        self._tray_menu.addAction(act_updates)
 
         self._tray_menu.addSeparator()
         act_quit = QAction("Çıkış", self._tray_menu)
@@ -563,7 +635,94 @@ class LinguaPopController(QObject):
         dlg = SettingsDialog(self._config)
         dlg.config_saved.connect(self._on_config_saved)
         dlg.clear_cache_requested.connect(self._store.clear_cache)
+        dlg.check_updates_requested.connect(lambda: self.check_for_updates(manual=True))
         dlg.exec()
+
+    # --- OTOMATİK GÜNCELLEME ---
+
+    def check_for_updates(self, manual: bool = False) -> None:
+        if self._update_in_progress:
+            return
+        worker = _UpdateCheckWorker(self._updater, manual=manual, signals=self._signals)
+        self._pool.start(worker)
+
+    def _on_update_checked(self, info: UpdateInfo, manual: bool) -> None:
+        if info.error:
+            if manual:
+                QMessageBox.warning(
+                    None,
+                    f"{__app_name__} — Güncelleme Kontrolü",
+                    "GitHub'a ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+                )
+            return
+
+        if not info.has_update:
+            if manual:
+                QMessageBox.information(
+                    None,
+                    f"{__app_name__} — Güncel",
+                    f"En güncel sürümü kullanıyorsunuz (v{info.current_version}).",
+                )
+            return
+
+        self._pending_update_info = info
+        notes = f"\n\nYenilikler:\n{info.changelog}" if info.changelog else ""
+        msg = (
+            f"Yeni sürüm hazır: v{info.latest_version} (mevcut: v{info.current_version}){notes}\n\n"
+            "Kelime defteriniz ve ayarlarınız korunarak şimdi güncellensin mi?"
+        )
+
+        reply = QMessageBox.question(
+            None,
+            f"{__app_name__} — Yeni Güncelleme",
+            msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._start_apply_update(info)
+
+    def _start_apply_update(self, info: UpdateInfo) -> None:
+        if self._update_in_progress:
+            return
+        self._update_in_progress = True
+        if self._tray.isVisible():
+            self._tray.showMessage(
+                f"{__app_name__} güncelleniyor...",
+                f"v{info.latest_version} indiriliyor, birkaç saniye içinde otomatik yeniden başlayacak.",
+                QSystemTrayIcon.MessageIcon.Information,
+                3500,
+            )
+        worker = _UpdateApplyWorker(self._updater, info=info, signals=self._signals)
+        self._pool.start(worker)
+
+    def _on_update_applied(self, success: bool, detail: str) -> None:
+        self._update_in_progress = False
+        if success:
+            # Yardımcı script dosyaları değiştirip uygulamayı yeniden başlatacak
+            QTimer.singleShot(250, self.shutdown)
+            return
+
+        if detail == "OPEN_REPO":
+            url = (
+                self._pending_update_info.release_page_url
+                if self._pending_update_info
+                else "https://github.com/nvztsk/linguapop"
+            )
+            QDesktopServices.openUrl(QUrl(url))
+            QMessageBox.information(
+                None,
+                f"{__app_name__} — Güncelleme Sayfası Açıldı",
+                "Tek dosya .exe sürümü kullandığınız için GitHub sayfası açıldı.\n"
+                "Güncel paketi indirip exe_olustur.bat ile yeni .exe oluşturabilirsiniz.",
+            )
+            return
+
+        QMessageBox.warning(
+            None,
+            f"{__app_name__} — Güncelleme Başarısız",
+            f"Otomatik güncelleme tamamlanamadı:\n{detail}",
+        )
 
     def _on_config_saved(self, new_cfg: AppConfig) -> None:
         old_hotkey = self._config.hotkey

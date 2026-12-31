@@ -41,3 +41,4 @@ Klasördeki **`exe_olustur.bat`** dosyasına çift tıklayın:
 - **Manuel Arama:** Sağ alttaki sistem tepsisindeki **L** ikonuna *(gizliyse saat yanındaki `^` okunun içinde)* sol tıklayın veya pop-up içindeki **`🔍`** simgesini kullanın.
 - **Kapatma:** **`Esc`** tuşuna basın veya pop-up dışına tıklayın (uygulama arka planda çalışmaya devam eder).
 - **Windows Açılışında Arka Planda Otomatik Başlatma:** Sistem tepsisindeki **L** ikonuna sağ tıklayın → **Ayarlar → Windows açıldığında otomatik başlat** kutusunu işaretleyip kaydedin. Bilgisayar her açıldığında pencere çıkarmadan tamamen sessizce arka planda başlar.
+- **Otomatik Güncelleme:** Uygulama açılışta arka planda GitHub'daki yeni sürümleri kontrol eder ve yeni sürüm geldiğinde kelime defterinizi/ayarlarınızı koruyarak tek tıkla günceller (istediğiniz zaman sistem tepsisinden **Güncellemeleri Kontrol Et** veya klasördeki **`guncelle.bat`** ile de güncelleyebilirsiniz).

@@ -27,6 +27,7 @@ class SettingsDialog(QDialog):
 
     config_saved = Signal(object)  # AppConfig
     clear_cache_requested = Signal()
+    check_updates_requested = Signal()
 
     def __init__(self, config: AppConfig, parent=None) -> None:
         super().__init__(parent)
@@ -72,6 +73,10 @@ class SettingsDialog(QDialog):
         self._startup_chk = QCheckBox("Windows açıldığında otomatik başlat")
         self._startup_chk.setChecked(self._config.start_with_windows)
         gen_form.addRow("", self._startup_chk)
+
+        self._updates_chk = QCheckBox("Açılışta GitHub'dan yeni sürümleri otomatik kontrol et")
+        self._updates_chk.setChecked(self._config.auto_check_updates)
+        gen_form.addRow("", self._updates_chk)
 
         root.addWidget(gen_box)
 
@@ -125,6 +130,10 @@ class SettingsDialog(QDialog):
         clear_btn.clicked.connect(self._on_clear_cache)
         bottom.addWidget(clear_btn)
 
+        upd_btn = QPushButton("Güncellemeleri Kontrol Et")
+        upd_btn.clicked.connect(self.check_updates_requested.emit)
+        bottom.addWidget(upd_btn)
+
         bottom.addStretch(1)
 
         cancel_btn = QPushButton("İptal")
@@ -164,6 +173,7 @@ class SettingsDialog(QDialog):
             gemini_api_key=self._gemini_input.text().strip(),
             gemini_model=self._config.gemini_model,
             auto_ai_for_phrases=self._auto_ai_chk.isChecked(),
+            auto_check_updates=self._updates_chk.isChecked(),
             cache_ttl_days=self._config.cache_ttl_days,
         )
         self.config_saved.emit(updated)
